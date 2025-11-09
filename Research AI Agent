@@ -1,0 +1,121 @@
+# ============================================
+# Installation
+# ============================================
+!pip install -q crewai crewai-tools litellm
+
+print("✅ Installation complete!")
+
+# ============================================
+# Simple Single Agent Example
+# ============================================
+
+from crewai import Agent, Task, Crew, LLM
+import os
+import time
+
+# Get Groq API Key
+print("🔑 Enter your Groq API Key")
+print("Get one free at: https://console.groq.com/keys")
+
+# Use input() instead of getpass for Colab
+groq_api_key = input("Groq API Key: ")
+
+# Set environment variable
+os.environ["GROQ_API_KEY"] = groq_api_key
+
+# Initialize Groq LLM with better model
+llm = LLM(
+    model="groq/llama-3.3-70b-versatile",  # More capable model
+    temperature=0.7,
+    api_key=groq_api_key
+)
+
+print("✅ LLM initialized!")
+
+# Create a simple research agent
+researcher = Agent(
+    role="Research Analyst",
+    goal="Research topics and provide clear, concise insights",
+    backstory="You are a skilled researcher who provides accurate information.",
+    verbose=True,
+    llm=llm,
+    allow_delegation=False  # Important: prevents extra API calls
+)
+
+# Create a simple task
+research_task = Task(
+    description="""Research the topic: {topic}
+
+    Provide a brief overview in 3-4 sentences.
+    Focus on the most important points.""",
+    agent=researcher,
+    expected_output="A concise 3-4 sentence overview of the topic"
+)
+
+# Create crew with single agent
+crew = Crew(
+    agents=[researcher],
+    tasks=[research_task],
+    verbose=True
+)
+
+# Execute the task with retry logic for rate limits
+def run_with_retry(crew, inputs, max_retries=3):
+    """Execute crew with automatic retry on rate limits"""
+    for attempt in range(max_retries):
+        try:
+            print(f"\n🚀 Starting research (Attempt {attempt + 1}/{max_retries})...")
+            print("=" * 50)
+
+            result = crew.kickoff(inputs=inputs)
+            return result
+
+        except Exception as e:
+            error_msg = str(e)
+
+            # Check if it's a rate limit error
+            if "rate_limit" in error_msg.lower() or "429" in error_msg:
+                if attempt < max_retries - 1:
+                    wait_time = 15  # Wait 15 seconds
+                    print(f"\n⏳ Rate limit hit. Waiting {wait_time} seconds...")
+                    time.sleep(wait_time)
+                else:
+                    print("\n❌ Rate limit persists. Please wait 1-2 minutes and try again.")
+                    raise
+            else:
+                print(f"\n❌ Error: {error_msg}")
+                raise
+
+# Execute the first task
+result = run_with_retry(
+    crew,
+    inputs={"topic": "What is artificial intelligence and how does it work?"}
+)
+
+print("\n" + "=" * 50)
+print("📊 RESULT")
+print("=" * 50)
+print(result)
+
+# ============================================
+# Try Your Own Topic (Optional)
+# ============================================
+
+# Wait to avoid rate limits
+print("\n⏳ Waiting 10 seconds to avoid rate limits...")
+time.sleep(10)
+
+# Change the topic and run this cell to research something else
+custom_topic = "The benefits of renewable energy"
+
+print(f"\n🔍 Researching: {custom_topic}")
+
+result = run_with_retry(
+    crew,
+    inputs={"topic": custom_topic}
+)
+
+print("\n" + "=" * 50)
+print("📊 RESULT")
+print("=" * 50)
+print(result)
